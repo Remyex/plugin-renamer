@@ -104,6 +104,32 @@ export default class PluginRenamer extends Plugin {
         if (this.originalLoadManifests) {
             internalApp.plugins.loadManifests = this.originalLoadManifests;
         }
+
+        this.restoreOriginalNamesAndSidebar();
+    }
+
+    private restoreOriginalNamesAndSidebar(): void {
+        const internalApp = this.app as InternalApp;
+        const manifests = internalApp.plugins.manifests;
+
+        for (const [id, state] of this.originalManifestStates.entries()) {
+            const manifest = manifests[id];
+            if (manifest && manifest.name === state.appliedName) {
+                manifest.name = state.originalName;
+            }
+        }
+        this.originalManifestStates.clear();
+
+        if (internalApp.setting && internalApp.setting.pluginTabs) {
+            const tabs = internalApp.setting.pluginTabs;
+            tabs.forEach((tab) => {
+                if (this.originalTabStates.has(tab)) {
+                    this.restoreTab(tab);
+                }
+            });
+            this.sortAndReorderSidebar(tabs);
+        }
+        this.originalTabStates.clear();
     }
 
     applyToMemoryAndSidebar(): void {
