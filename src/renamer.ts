@@ -189,13 +189,48 @@ export class PluginNameManager {
 	private sortAndReorderSidebar(tabs: PluginTab[]): void {
 		tabs.sort((a, b) => a.name.localeCompare(b.name));
 
-		const navContainer = tabs[0]?.navEl?.parentElement;
-		if (navContainer) {
-			tabs.forEach((tab) => {
-				if (tab.navEl) {
-					navContainer.appendChild(tab.navEl);
-				}
-			});
+		const navContainer = this.findPrimaryNavContainer(tabs);
+		if (!navContainer) {
+			return;
 		}
+
+		const orderedElements = tabs
+			.map((tab) => tab.navEl)
+			.filter((el): el is HTMLElement => el !== undefined && el.parentElement === navContainer);
+
+		const orderedSet = new Set<Element>(orderedElements);
+		const currentElements = Array.from(navContainer.children).filter((el) => orderedSet.has(el));
+		const alreadySorted =
+			currentElements.length === orderedElements.length &&
+			orderedElements.every((el, index) => currentElements[index] === el);
+
+		if (alreadySorted) {
+			return;
+		}
+
+		for (const el of orderedElements) {
+			navContainer.appendChild(el);
+		}
+	}
+
+	private findPrimaryNavContainer(tabs: PluginTab[]): HTMLElement | null {
+		const counts = new Map<HTMLElement, number>();
+		let bestContainer: HTMLElement | null = null;
+		let bestCount = 0;
+
+		for (const tab of tabs) {
+			const parent = tab.navEl?.parentElement;
+			if (!parent) {
+				continue;
+			}
+			const nextCount = (counts.get(parent) ?? 0) + 1;
+			counts.set(parent, nextCount);
+			if (nextCount > bestCount) {
+				bestCount = nextCount;
+				bestContainer = parent;
+			}
+		}
+
+		return bestContainer;
 	}
 }
