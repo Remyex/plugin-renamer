@@ -13,6 +13,8 @@ export interface InternalApp extends App {
 	};
 	setting?: {
 		pluginTabs?: PluginTab[];
+		addSettingTab?: (...args: unknown[]) => unknown;
+		open?: (...args: unknown[]) => unknown;
 	};
 }
 

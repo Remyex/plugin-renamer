@@ -5,13 +5,14 @@ import type { InternalApp, RenamerSettings } from './types';
 import { RenamerSettingTab } from './ui/settings-tab';
 
 const SAVE_DEBOUNCE_MS = 250;
+const APPLY_DEBOUNCE_MS = 50;
 
 export default class PluginRenamer extends Plugin {
 	settings!: RenamerSettings;
 	nameManager!: PluginNameManager;
-	private originalLoadManifests: ((...args: unknown[]) => Promise<unknown>) | null = null;
-	private patchedLoadManifests: ((...args: unknown[]) => Promise<unknown>) | null = null;
+	private unpatchFns: (() => void)[] = [];
 	private isUnloaded = false;
+	private applyTimer: number | null = null;
 	private saveTimer: number | null = null;
 	private hasPendingSave = false;
 	private isSaving = false;
@@ -26,25 +27,22 @@ export default class PluginRenamer extends Plugin {
 
 		this.applyToMemoryAndSidebar();
 
-		const plugins = internalApp.plugins;
-		if (plugins && typeof plugins.loadManifests === 'function') {
-			const original = plugins.loadManifests;
-			const wrapper = async (...args: unknown[]): Promise<unknown> => {
-				const result: unknown = await original.apply(plugins, args);
-				if (!this.isUnloaded) {
-					try {
-						this.applyToMemoryAndSidebar();
-					} catch (error) {
-						console.error('Plugin Renamer: failed to re-apply names after loadManifests', error);
-					}
-				}
-				return result;
-			};
-
-			this.originalLoadManifests = original;
-			this.patchedLoadManifests = wrapper;
-			plugins.loadManifests = wrapper;
-		}
+		this.patchMethod(
+			internalApp.plugins,
+			'loadManifests',
+			() => this.applyToMemoryAndSidebar(),
+			true,
+		);
+		this.patchMethod(
+			internalApp.setting,
+			'addSettingTab',
+			() => this.scheduleApply(),
+		);
+		this.patchMethod(
+			internalApp.setting,
+			'open',
+			() => this.scheduleApply(),
+		);
 
 		this.addSettingTab(new RenamerSettingTab(this.app, this));
 
@@ -57,6 +55,7 @@ export default class PluginRenamer extends Plugin {
 
 	onunload(): void {
 		this.isUnloaded = true;
+		this.clearApplyTimer();
 		this.clearSaveTimer();
 		if (this.hasPendingSave) {
 			this.flushPendingSave().catch((error: unknown) => {
@@ -64,20 +63,10 @@ export default class PluginRenamer extends Plugin {
 			});
 		}
 
-		const internalApp = this.app as InternalApp;
-		const plugins = internalApp.plugins;
-
-		if (
-			plugins &&
-			this.originalLoadManifests &&
-			this.patchedLoadManifests &&
-			plugins.loadManifests === this.patchedLoadManifests
-		) {
-			plugins.loadManifests = this.originalLoadManifests;
+		for (const unpatch of this.unpatchFns) {
+			unpatch();
 		}
-
-		this.originalLoadManifests = null;
-		this.patchedLoadManifests = null;
+		this.unpatchFns = [];
 
 		this.nameManager?.restoreAll();
 	}
@@ -155,5 +144,72 @@ export default class PluginRenamer extends Plugin {
 			window.clearTimeout(this.saveTimer);
 			this.saveTimer = null;
 		}
+	}
+
+	private scheduleApply(): void {
+		this.clearApplyTimer();
+		this.applyTimer = window.setTimeout(() => {
+			this.applyTimer = null;
+			if (!this.isUnloaded) {
+				try {
+					this.applyToMemoryAndSidebar();
+				} catch (error) {
+					console.error('Plugin Renamer: failed to re-apply names', error);
+				}
+			}
+		}, APPLY_DEBOUNCE_MS);
+	}
+
+	private clearApplyTimer(): void {
+		if (this.applyTimer !== null) {
+			window.clearTimeout(this.applyTimer);
+			this.applyTimer = null;
+		}
+	}
+
+	private patchMethod<T extends object, K extends keyof T>(
+		target: T | undefined,
+		key: K,
+		onAfter: () => void,
+		isAsync = false,
+	): void {
+		if (!target) {
+			return;
+		}
+		const original = target[key];
+		if (typeof original !== 'function') {
+			return;
+		}
+
+		const runAfter = (): void => {
+			if (this.isUnloaded) {
+				return;
+			}
+			try {
+				onAfter();
+			} catch (error) {
+				console.error(`Plugin Renamer: failed in ${String(key)} hook`, error);
+			}
+		};
+
+		const originalFn = original as (...args: unknown[]) => unknown;
+		const wrapper = isAsync
+			? async (...args: unknown[]): Promise<unknown> => {
+				const result: unknown = await originalFn.apply(target, args);
+				runAfter();
+				return result;
+			}
+			: (...args: unknown[]): unknown => {
+				const result: unknown = originalFn.apply(target, args);
+				runAfter();
+				return result;
+			};
+
+		target[key] = wrapper as T[K];
+		this.unpatchFns.push(() => {
+			if (target[key] === wrapper) {
+				target[key] = original;
+			}
+		});
 	}
 }
