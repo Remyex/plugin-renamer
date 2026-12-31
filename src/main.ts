@@ -47,6 +47,12 @@ export default class PluginRenamer extends Plugin {
 		}
 
 		this.addSettingTab(new RenamerSettingTab(this.app, this));
+
+		this.app.workspace.onLayoutReady(() => {
+			if (!this.isUnloaded) {
+				this.applyToMemoryAndSidebar();
+			}
+		});
 	}
 
 	onunload(): void {
