@@ -27,7 +27,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 			.setDesc('Assign custom names to your plugins. Use prefixes (e.g., [UI], [sync]) to automatically group them. Watch the left sidebar update and re-sort instantly!');
 
 		const internalApp = this.app as InternalApp;
-		const manifests = internalApp.plugins.manifests;
+		const manifests = internalApp.plugins?.manifests ?? {};
 
 		const allPlugins = Object.values(manifests).filter(
 			(manifest) => manifest.id !== this.plugin.manifest.id,

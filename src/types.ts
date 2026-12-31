@@ -7,12 +7,12 @@ export interface PluginTab {
 }
 
 export interface InternalApp extends App {
-	plugins: {
-		manifests: Record<string, PluginManifest>;
-		loadManifests: () => Promise<void>;
+	plugins?: {
+		manifests?: Record<string, PluginManifest>;
+		loadManifests?: (...args: unknown[]) => Promise<unknown>;
 	};
 	setting?: {
-		pluginTabs: PluginTab[];
+		pluginTabs?: PluginTab[];
 	};
 }
 

@@ -13,7 +13,10 @@ export class PluginNameManager {
 	constructor(private readonly app: InternalApp) {}
 
 	apply(customNames: Record<string, string>): void {
-		const manifests = this.app.plugins.manifests;
+		const manifests = this.app.plugins?.manifests;
+		if (!manifests) {
+			return;
+		}
 
 		for (const [id, state] of [...this.originalManifestStates.entries()]) {
 			if (!hasOwn(customNames, id)) {
@@ -87,12 +90,13 @@ export class PluginNameManager {
 	}
 
 	restoreAll(): void {
-		const manifests = this.app.plugins.manifests;
-
-		for (const [id, state] of this.originalManifestStates.entries()) {
-			const manifest = manifests[id];
-			if (manifest && manifest.name === state.appliedName) {
-				manifest.name = state.originalName;
+		const manifests = this.app.plugins?.manifests;
+		if (manifests) {
+			for (const [id, state] of this.originalManifestStates.entries()) {
+				const manifest = manifests[id];
+				if (manifest && manifest.name === state.appliedName) {
+					manifest.name = state.originalName;
+				}
 			}
 		}
 		this.originalManifestStates.clear();
