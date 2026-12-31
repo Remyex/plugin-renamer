@@ -1,19 +1,21 @@
-import { App, Menu, PluginSettingTab, Setting, setIcon } from 'obsidian';
+import { App, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import type PluginRenamer from '../main';
-import { compareNames, hasOwn } from '../settings';
 import type { InternalApp } from '../types';
-
-type FilterMode = 'renamed' | 'all' | 'original' | 'uninstalled';
-type SortField = 'original' | 'custom' | 'id';
-type SortDirection = 'asc' | 'desc';
-type SearchScope = 'all' | 'original' | 'custom' | 'id';
-
-interface PluginRowData {
-	id: string;
-	originalName: string;
-	customName: string | undefined;
-	isUninstalled: boolean;
-}
+import {
+	collectPluginRows,
+	filterPluginRows,
+	getSearchPlaceholder,
+	getSearchScopeLabel,
+	getSearchTerms,
+	getSortButtonLabel,
+	type FilterMode,
+	type PluginRowData,
+	type PluginTableData,
+	type SearchScope,
+	type SortDirection,
+	type SortField,
+} from './table-data';
+import { openSearchScopeMenu, openSortMenu } from './table-menus';
 
 export class RenamerSettingTab extends PluginSettingTab {
 	plugin: PluginRenamer;
@@ -56,13 +58,24 @@ export class RenamerSettingTab extends PluginSettingTab {
 		});
 
 		const toolbarEl = containerEl.createDiv({ cls: 'plugin-renamer-toolbar' });
+		this.renderSearchBar(toolbarEl);
+
+		this.filterBarEl = toolbarEl.createDiv({ cls: 'plugin-renamer-filter-bar' });
+		this.tableContainerEl = containerEl.createDiv();
+
+		this.ensureValidFilter();
+		this.renderFilterBar();
+		this.renderTable();
+	}
+
+	private renderSearchBar(toolbarEl: HTMLElement): void {
 		const searchRowEl = toolbarEl.createDiv({ cls: 'plugin-renamer-search-row' });
 		const searchWrapEl = searchRowEl.createDiv({ cls: 'plugin-renamer-search-wrap' });
 
 		const searchInput = searchWrapEl.createEl('input', {
 			cls: 'plugin-renamer-search',
 			type: 'text',
-			placeholder: this.getSearchPlaceholder(),
+			placeholder: getSearchPlaceholder(this.searchScope),
 			value: this.searchQuery,
 		});
 
@@ -95,7 +108,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 			searchInput.focus();
 		});
 
-		const scopeLabel = this.getSearchScopeLabel();
+		const scopeLabel = getSearchScopeLabel(this.searchScope);
 		const scopeBtn = searchRowEl.createEl('button', {
 			cls: 'clickable-icon plugin-renamer-scope-btn',
 			attr: {
@@ -106,90 +119,32 @@ export class RenamerSettingTab extends PluginSettingTab {
 		});
 		setIcon(scopeBtn, 'filter');
 		scopeBtn.addEventListener('click', (event: MouseEvent) => {
-			this.openSearchScopeMenu(event, searchInput, scopeBtn);
+			openSearchScopeMenu(event, this.searchScope, (scope) => {
+				this.searchScope = scope;
+				searchInput.placeholder = getSearchPlaceholder(scope);
+				const label = getSearchScopeLabel(scope);
+				scopeBtn.setAttribute('aria-label', label);
+				scopeBtn.setAttribute('title', label);
+				this.renderTable();
+			});
 		});
-
-		this.filterBarEl = toolbarEl.createDiv({ cls: 'plugin-renamer-filter-bar' });
-		this.tableContainerEl = containerEl.createDiv();
-
-		this.ensureValidFilter();
-		this.renderFilterBar();
-		this.renderTable();
 	}
 
-	private collectData(): {
-		renamed: PluginRowData[];
-		original: PluginRowData[];
-		all: PluginRowData[];
-		uninstalled: PluginRowData[];
-	} {
+	private getTableData(): PluginTableData {
 		const internalApp = this.app as InternalApp;
 		const manifests = internalApp.plugins?.manifests ?? {};
-		const customNames = this.plugin.settings.customNames;
-
-		const installedManifests = Object.values(manifests);
-
-		const renamed: PluginRowData[] = [];
-		const original: PluginRowData[] = [];
-		const all: PluginRowData[] = [];
-
-		for (const manifest of installedManifests) {
-			const originalName = this.plugin.nameManager.getOriginalName(manifest.id, manifest.name);
-			const customName = hasOwn(customNames, manifest.id) ? customNames[manifest.id] : undefined;
-			const row: PluginRowData = {
-				id: manifest.id,
-				originalName,
-				customName,
-				isUninstalled: false,
-			};
-			all.push(row);
-			if (customName !== undefined) {
-				renamed.push(row);
-			} else {
-				original.push(row);
-			}
-		}
-
-		const uninstalled: PluginRowData[] = Object.entries(customNames)
-			.filter(([id]) => !hasOwn(manifests, id))
-			.map(([id, customName]) => ({
-				id,
-				originalName: id,
-				customName,
-				isUninstalled: true,
-			}));
-
-		const sortMultiplier = this.sortDirection === 'asc' ? 1 : -1;
-		const sortRows = (rows: PluginRowData[]): void => {
-			rows.sort((a, b) => {
-				let cmp = 0;
-				if (this.sortField === 'id') {
-					cmp = compareNames(a.id, b.id);
-				} else if (this.sortField === 'custom') {
-					cmp = compareNames(a.customName ?? a.originalName, b.customName ?? b.originalName);
-				} else {
-					cmp = compareNames(a.originalName, b.originalName);
-				}
-				if (cmp === 0) {
-					cmp = compareNames(a.id, b.id);
-				}
-				return cmp * sortMultiplier;
-			});
-		};
-
-		sortRows(renamed);
-		sortRows(original);
-		sortRows(all);
-		sortRows(uninstalled);
-
-		return { renamed, original, all, uninstalled };
+		return collectPluginRows(
+			manifests,
+			this.plugin.settings.customNames,
+			(id, fallback) => this.plugin.nameManager.getOriginalName(id, fallback),
+			this.sortField,
+			this.sortDirection,
+		);
 	}
 
 	private ensureValidFilter(): void {
-		const { renamed, uninstalled } = this.collectData();
-		if (this.filter === null) {
-			this.filter = renamed.length > 0 ? 'renamed' : 'all';
-		} else if (this.filter === 'uninstalled' && uninstalled.length === 0) {
+		const { renamed, uninstalled } = this.getTableData();
+		if (this.filter === null || (this.filter === 'uninstalled' && uninstalled.length === 0)) {
 			this.filter = renamed.length > 0 ? 'renamed' : 'all';
 		}
 	}
@@ -201,7 +156,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 		}
 		filterBarEl.empty();
 
-		const data = this.collectData();
+		const data = this.getTableData();
 		const filtersEl = filterBarEl.createDiv({ cls: 'plugin-renamer-filters' });
 
 		const tabs: { mode: FilterMode; label: string; count: number }[] = [
@@ -250,7 +205,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 			});
 		}
 
-		const sortLabel = this.getSortButtonLabel();
+		const sortLabel = getSortButtonLabel(this.sortField, this.sortDirection);
 		const sortBtn = rightControlsEl.createEl('button', {
 			cls: 'clickable-icon plugin-renamer-sort-btn',
 			attr: {
@@ -261,115 +216,20 @@ export class RenamerSettingTab extends PluginSettingTab {
 		});
 		setIcon(sortBtn, 'arrow-up-down');
 		sortBtn.addEventListener('click', (event: MouseEvent) => {
-			this.openSortMenu(event);
-		});
-	}
-
-	private getSortButtonLabel(): string {
-		const fieldLabel = this.sortField === 'original'
-			? 'Original name'
-			: this.sortField === 'custom'
-				? 'Custom name'
-				: 'Plugin ID';
-		const dirLabel = this.sortDirection === 'asc' ? 'ascending' : 'descending';
-		return `Sort by ${fieldLabel} (${dirLabel})`;
-	}
-
-	private openSortMenu(event: MouseEvent): void {
-		const menu = new Menu();
-
-		const addFieldItem = (field: SortField, title: string): void => {
-			menu.addItem((item) => {
-				item.setTitle(title)
-					.setChecked(this.sortField === field)
-					.onClick(() => {
-						this.sortField = field;
-						this.refreshView();
-					});
-			});
-		};
-
-		addFieldItem('original', 'Original name');
-		addFieldItem('custom', 'Custom name');
-		addFieldItem('id', 'Plugin ID');
-
-		menu.addSeparator();
-
-		menu.addItem((item) => {
-			item.setTitle('Ascending')
-				.setChecked(this.sortDirection === 'asc')
-				.onClick(() => {
-					this.sortDirection = 'asc';
+			openSortMenu(
+				event,
+				this.sortField,
+				this.sortDirection,
+				(field) => {
+					this.sortField = field;
 					this.refreshView();
-				});
-		});
-
-		menu.addItem((item) => {
-			item.setTitle('Descending')
-				.setChecked(this.sortDirection === 'desc')
-				.onClick(() => {
-					this.sortDirection = 'desc';
+				},
+				(direction) => {
+					this.sortDirection = direction;
 					this.refreshView();
-				});
+				},
+			);
 		});
-
-		menu.showAtMouseEvent(event);
-	}
-
-	private getSearchPlaceholder(): string {
-		switch (this.searchScope) {
-			case 'original':
-				return 'Search by original name...';
-			case 'custom':
-				return 'Search by custom name...';
-			case 'id':
-				return 'Search by plugin ID...';
-			case 'all':
-				return 'Search by name or ID...';
-		}
-	}
-
-	private getSearchScopeLabel(): string {
-		switch (this.searchScope) {
-			case 'original':
-				return 'Search in: Original name';
-			case 'custom':
-				return 'Search in: Custom name';
-			case 'id':
-				return 'Search in: Plugin ID';
-			case 'all':
-				return 'Search in: All fields';
-		}
-	}
-
-	private openSearchScopeMenu(
-		event: MouseEvent,
-		searchInput: HTMLInputElement,
-		scopeBtn: HTMLButtonElement,
-	): void {
-		const menu = new Menu();
-
-		const addScopeItem = (scope: SearchScope, title: string): void => {
-			menu.addItem((item) => {
-				item.setTitle(title)
-					.setChecked(this.searchScope === scope)
-					.onClick(() => {
-						this.searchScope = scope;
-						searchInput.placeholder = this.getSearchPlaceholder();
-						const label = this.getSearchScopeLabel();
-						scopeBtn.setAttribute('aria-label', label);
-						scopeBtn.setAttribute('title', label);
-						this.renderTable();
-					});
-			});
-		};
-
-		addScopeItem('all', 'All fields');
-		addScopeItem('original', 'Original name');
-		addScopeItem('custom', 'Custom name');
-		addScopeItem('id', 'Plugin ID');
-
-		menu.showAtMouseEvent(event);
 	}
 
 	private renderTable(): void {
@@ -379,17 +239,10 @@ export class RenamerSettingTab extends PluginSettingTab {
 		}
 		container.empty();
 
-		const data = this.collectData();
+		const data = this.getTableData();
 		const activeFilter = this.filter ?? 'all';
-		const rows = data[activeFilter];
-		const terms = this.searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-
-		const filteredRows = terms.length === 0
-			? rows
-			: rows.filter((row) => {
-				const haystack = this.getSearchHaystack(row);
-				return terms.every((term) => haystack.includes(term));
-			});
+		const terms = getSearchTerms(this.searchQuery);
+		const filteredRows = filterPluginRows(data[activeFilter], terms, this.searchScope);
 
 		const wrapEl = container.createDiv({ cls: 'plugin-renamer-table-wrap' });
 		if (filteredRows.length === 0) {
@@ -403,8 +256,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 		}
 
 		const tableEl = wrapEl.createEl('table', { cls: 'plugin-renamer-table' });
-		const theadEl = tableEl.createEl('thead');
-		const headerRow = theadEl.createEl('tr');
+		const headerRow = tableEl.createEl('thead').createEl('tr');
 		headerRow.createEl('th', {
 			cls: 'plugin-renamer-col-plugin',
 			text: activeFilter === 'uninstalled' ? 'Plugin ID' : 'Original name',
@@ -424,34 +276,17 @@ export class RenamerSettingTab extends PluginSettingTab {
 		}
 	}
 
-	private getSearchHaystack(row: PluginRowData): string {
-		switch (this.searchScope) {
-			case 'original':
-				return row.originalName.toLowerCase();
-			case 'custom':
-				return (row.customName ?? '').toLowerCase();
-			case 'id':
-				return row.id.toLowerCase();
-			case 'all':
-				return `${row.originalName}\n${row.id}\n${row.customName ?? ''}`.toLowerCase();
-		}
-	}
-
 	private renderRow(tbodyEl: HTMLElement, row: PluginRowData): void {
 		const tr = tbodyEl.createEl('tr');
 
 		const pluginTd = tr.createEl('td', { cls: 'plugin-renamer-cell-plugin' });
-		if (row.isUninstalled) {
-			pluginTd.createDiv({ cls: 'plugin-renamer-plugin-id', text: row.id });
-		} else {
+		if (!row.isUninstalled) {
 			pluginTd.createDiv({ cls: 'plugin-renamer-plugin-name', text: row.originalName });
-			pluginTd.createDiv({ cls: 'plugin-renamer-plugin-id', text: row.id });
 		}
+		pluginTd.createDiv({ cls: 'plugin-renamer-plugin-id', text: row.id });
 
 		const customTd = tr.createEl('td', { cls: 'plugin-renamer-cell-custom' });
-		const isEditing = !row.isUninstalled && this.editingId === row.id;
-
-		if (isEditing) {
+		if (!row.isUninstalled && this.editingId === row.id) {
 			this.renderInlineEditor(customTd, row);
 		} else {
 			const hasCustom = row.customName !== undefined;
@@ -464,8 +299,8 @@ export class RenamerSettingTab extends PluginSettingTab {
 			}
 		}
 
-		const actionsTd = tr.createEl('td', { cls: 'plugin-renamer-cell-actions' });
-		const actionsEl = actionsTd.createDiv({ cls: 'plugin-renamer-actions' });
+		const actionsEl = tr.createEl('td', { cls: 'plugin-renamer-cell-actions' })
+			.createDiv({ cls: 'plugin-renamer-actions' });
 
 		if (row.isUninstalled) {
 			this.createActionButton(actionsEl, 'trash-2', 'Remove saved name', () => {
@@ -509,14 +344,14 @@ export class RenamerSettingTab extends PluginSettingTab {
 			}
 			closed = true;
 
-			if (cancelled) {
-				if (inputEl.value.trim() !== previousValue.trim()) {
+			if (inputEl.value.trim() !== previousValue.trim()) {
+				if (cancelled) {
 					this.applyCustomNameValue(row.id, previousValue);
 					this.plugin.scheduleSaveSettings();
+				} else {
+					this.applyCustomNameValue(row.id, inputEl.value);
+					this.saveImmediate();
 				}
-			} else if (inputEl.value.trim() !== previousValue.trim()) {
-				this.applyCustomNameValue(row.id, inputEl.value);
-				this.saveImmediate();
 			}
 
 			this.editingId = null;
