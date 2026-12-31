@@ -1,7 +1,7 @@
 {
 	"name": "plugin-renamer",
 	"version": "1.0.0",
-	"description": "Assign custom names to your community plugins to visually group and re-sort them in the settings sidebar.",
+	"description": "Lightweight, intuitive way to rename, group, and auto-sort community plugins in the settings sidebar.",
 	"main": "main.js",
 	"type": "module",
 	"author": "Remyex <191717111+Remyex@users.noreply.github.com>",

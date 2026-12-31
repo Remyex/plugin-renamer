@@ -1,10 +1,16 @@
 # Plugin Renamer
 
-Assign custom display names to your installed community plugins — including Plugin Renamer itself — to visually group and re-sort them in Obsidian's settings sidebar.
+A lightweight, intuitive way to rename, group, and auto-sort your installed community plugins — including Plugin Renamer itself — in Obsidian's settings sidebar.
 
 ## Why use this?
 
-If you use dozens of community plugins, Obsidian's settings sidebar quickly becomes hard to scan. Plugins are sorted alphabetically by their developer-assigned names, which rarely match your workflow. **Plugin Renamer** lets you rename them or prefix them with groups (such as `[UI]`, `[sync]`, or numbered emoji categories) so related plugins sit together — all locally without modifying plugin files on disk.
+If you use dozens of community plugins, Obsidian's settings sidebar quickly becomes hard to scan. Plugins are sorted alphabetically by their developer-assigned names, which rarely match how you think about them.
+
+**Plugin Renamer** takes the simplest possible approach: assign custom names or prefixes (such as `[UI]`, `[sync]`, or numbered emoji groups) and let the sidebar re-sort automatically — locally, with zero clutter and without touching plugin files on disk.
+
+- **Built for simplicity:** No folders to maintain, no icon pickers, no hidden panels, and no background `MutationObserver` — just custom names and natural alphabetical sorting.
+- **Fast and intuitive:** A compact, searchable table keeps every plugin's original name and ID visible while you edit inline.
+- **Featherweight and safe:** Zero runtime dependencies, 100% offline, and full restoration of original names, DOM order, and hooks on unload.
 
 ## Features
 
