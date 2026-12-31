@@ -1,4 +1,4 @@
-import { hasOwn } from './settings';
+import { compareNames, hasOwn } from './settings';
 import type {
 	InternalApp,
 	OriginalManifestState,
@@ -227,7 +227,7 @@ export class PluginNameManager {
 	}
 
 	private sortAndReorderSidebar(tabs: PluginTab[]): void {
-		tabs.sort((a, b) => a.name.localeCompare(b.name));
+		tabs.sort((a, b) => compareNames(a.name, b.name));
 
 		const navContainer = this.findPrimaryNavContainer(tabs);
 		if (!navContainer) {

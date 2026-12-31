@@ -1,5 +1,14 @@
 import { DEFAULT_SETTINGS, type RenamerSettings } from './types';
 
+const nameCollator = new Intl.Collator(undefined, {
+	numeric: true,
+	sensitivity: 'base',
+});
+
+export function compareNames(a: string, b: string): number {
+	return nameCollator.compare(a, b);
+}
+
 export function hasOwn(obj: object, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(obj, key);
 }

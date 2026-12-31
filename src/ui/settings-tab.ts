@@ -1,6 +1,6 @@
 import { App, PluginManifest, PluginSettingTab, Setting } from 'obsidian';
 import type PluginRenamer from '../main';
-import { hasOwn } from '../settings';
+import { compareNames, hasOwn } from '../settings';
 import type { InternalApp } from '../types';
 
 export class RenamerSettingTab extends PluginSettingTab {
@@ -49,17 +49,17 @@ export class RenamerSettingTab extends PluginSettingTab {
 		);
 
 		renamedPlugins.sort((a: PluginManifest, b: PluginManifest) => {
-			const nameA = (this.plugin.settings.customNames[a.id] ?? a.name).toLowerCase();
-			const nameB = (this.plugin.settings.customNames[b.id] ?? b.name).toLowerCase();
-			return nameA.localeCompare(nameB);
+			const nameA = this.plugin.settings.customNames[a.id] ?? a.name;
+			const nameB = this.plugin.settings.customNames[b.id] ?? b.name;
+			return compareNames(nameA, nameB);
 		});
 
 		originalPlugins.sort((a: PluginManifest, b: PluginManifest) => {
-			return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+			return compareNames(a.name, b.name);
 		});
 
 		uninstalledEntries.sort(([idA], [idB]) => {
-			return idA.toLowerCase().localeCompare(idB.toLowerCase());
+			return compareNames(idA, idB);
 		});
 
 		const saveSettings = (): void => {
