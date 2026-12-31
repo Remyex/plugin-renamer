@@ -26,6 +26,10 @@ const DEFAULT_SETTINGS: RenamerSettings = {
     customNames: {}
 };
 
+function hasOwn(obj: object, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -61,9 +65,21 @@ function parseSettings(raw: unknown): RenamerSettings {
     };
 }
 
+interface OriginalManifestState {
+    originalName: string;
+    appliedName: string;
+}
+
+interface OriginalTabState {
+    descriptor: PropertyDescriptor | undefined;
+    name: string;
+}
+
 export default class PluginRenamer extends Plugin {
     settings!: RenamerSettings;
     private originalLoadManifests!: () => Promise<void>;
+    private originalManifestStates = new Map<string, OriginalManifestState>();
+    private originalTabStates = new Map<PluginTab, OriginalTabState>();
 
     async onload(): Promise<void> {
         await this.loadSettings();
@@ -94,22 +110,60 @@ export default class PluginRenamer extends Plugin {
         const internalApp = this.app as InternalApp;
         const manifests = internalApp.plugins.manifests;
 
-        for (const id in this.settings.customNames) {
-            const customName = this.settings.customNames[id];
-            const manifest = manifests[id];
-
-            if (customName !== undefined && manifest !== undefined) {
-                manifest.name = customName;
+        for (const [id, state] of [...this.originalManifestStates.entries()]) {
+            if (!hasOwn(this.settings.customNames, id)) {
+                const manifest = manifests[id];
+                if (manifest && manifest.name === state.appliedName) {
+                    manifest.name = state.originalName;
+                }
+                this.originalManifestStates.delete(id);
             }
+        }
+
+        for (const [id, customName] of Object.entries(this.settings.customNames)) {
+            const manifest = manifests[id];
+            if (manifest === undefined) {
+                continue;
+            }
+
+            const existing = this.originalManifestStates.get(id);
+            if (!existing) {
+                this.originalManifestStates.set(id, {
+                    originalName: manifest.name,
+                    appliedName: customName
+                });
+            } else {
+                if (manifest.name !== existing.appliedName) {
+                    existing.originalName = manifest.name;
+                }
+                existing.appliedName = customName;
+            }
+
+            manifest.name = customName;
         }
 
         if (internalApp.setting && internalApp.setting.pluginTabs) {
             const tabs = internalApp.setting.pluginTabs;
+            const activeTabs = new Set<PluginTab>(tabs);
+
+            for (const trackedTab of [...this.originalTabStates.keys()]) {
+                if (!activeTabs.has(trackedTab)) {
+                    this.originalTabStates.delete(trackedTab);
+                }
+            }
 
             tabs.forEach((tab) => {
-                const customName = this.settings.customNames[tab.id];
+                const hasCustomName = hasOwn(this.settings.customNames, tab.id);
+                const customName = hasCustomName ? this.settings.customNames[tab.id] : undefined;
 
                 if (customName !== undefined) {
+                    if (!this.originalTabStates.has(tab)) {
+                        this.originalTabStates.set(tab, {
+                            descriptor: Object.getOwnPropertyDescriptor(tab, 'name'),
+                            name: tab.name
+                        });
+                    }
+
                     Object.defineProperty(tab, 'name', {
                         get: () => customName,
                         configurable: true
@@ -118,19 +172,45 @@ export default class PluginRenamer extends Plugin {
                     if (tab.navEl && tab.navEl.innerText !== customName) {
                         tab.navEl.innerText = customName;
                     }
+                } else if (this.originalTabStates.has(tab)) {
+                    this.restoreTab(tab);
                 }
             });
 
-            tabs.sort((a, b) => a.name.localeCompare(b.name));
+            this.sortAndReorderSidebar(tabs);
+        }
+    }
 
-            const navContainer = tabs[0]?.navEl?.parentElement;
-            if (navContainer) {
-                tabs.forEach((tab) => {
-                    if (tab.navEl) {
-                        navContainer.appendChild(tab.navEl);
-                    }
-                });
-            }
+    private restoreTab(tab: PluginTab): void {
+        const original = this.originalTabStates.get(tab);
+        if (!original) {
+            return;
+        }
+
+        if (original.descriptor) {
+            Object.defineProperty(tab, 'name', original.descriptor);
+        } else {
+            delete (tab as Partial<PluginTab>).name;
+        }
+
+        const restoredName = tab.name ?? original.name;
+        if (tab.navEl && tab.navEl.innerText !== restoredName) {
+            tab.navEl.innerText = restoredName;
+        }
+
+        this.originalTabStates.delete(tab);
+    }
+
+    private sortAndReorderSidebar(tabs: PluginTab[]): void {
+        tabs.sort((a, b) => a.name.localeCompare(b.name));
+
+        const navContainer = tabs[0]?.navEl?.parentElement;
+        if (navContainer) {
+            tabs.forEach((tab) => {
+                if (tab.navEl) {
+                    navContainer.appendChild(tab.navEl);
+                }
+            });
         }
     }
 
