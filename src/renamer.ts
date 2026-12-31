@@ -65,10 +65,12 @@ export class PluginNameManager {
 				const customName = hasCustomName ? customNames[tab.id] : undefined;
 
 				if (customName !== undefined) {
+					const existingState = this.originalTabStates.get(tab);
+					const candidateNames = this.collectLabelCandidates(tab, existingState);
 					this.applyTabName(tab, customName);
 
 					if (tab.navEl) {
-						this.setNavElementLabel(tab.navEl, customName);
+						this.setNavElementLabel(tab.navEl, customName, candidateNames);
 					}
 				} else if (this.originalTabStates.has(tab)) {
 					this.restoreTab(tab);
@@ -162,15 +164,29 @@ export class PluginNameManager {
 			}
 		}
 
+		const candidateNames = this.collectLabelCandidates(tab, original);
 		const restoredName = tab.name ?? original.name;
 		if (tab.navEl) {
-			this.setNavElementLabel(tab.navEl, restoredName);
+			this.setNavElementLabel(tab.navEl, restoredName, candidateNames);
 		}
 
 		this.originalTabStates.delete(tab);
 	}
 
-	private setNavElementLabel(navEl: HTMLElement, label: string): void {
+	private collectLabelCandidates(tab: PluginTab, state: OriginalTabState | undefined): string[] {
+		const candidates: string[] = [];
+		if (state) {
+			candidates.push(state.appliedName, state.name);
+		}
+		candidates.push(tab.name);
+		const manifestOriginal = this.originalManifestStates.get(tab.id)?.originalName;
+		if (manifestOriginal !== undefined) {
+			candidates.push(manifestOriginal);
+		}
+		return candidates.filter((name) => name.trim() !== '');
+	}
+
+	private setNavElementLabel(navEl: HTMLElement, label: string, candidateNames: string[]): void {
 		if (navEl.childElementCount === 0) {
 			if (navEl.textContent !== label) {
 				navEl.textContent = label;
@@ -178,12 +194,36 @@ export class PluginNameManager {
 			return;
 		}
 
-		const textNode = Array.from(navEl.childNodes).find(
-			(node) => node.nodeType === 3 && (node.nodeValue ?? '').trim() !== '',
-		);
+		const textNode = this.findLabelTextNode(navEl, candidateNames);
 		if (textNode && textNode.nodeValue !== label) {
 			textNode.nodeValue = label;
 		}
+	}
+
+	private findLabelTextNode(root: Node, candidateNames: string[]): Node | null {
+		const textNodes: Node[] = [];
+		const visit = (node: Node): void => {
+			for (const child of Array.from(node.childNodes)) {
+				if (child.nodeType === 3) {
+					if ((child.nodeValue ?? '').trim() !== '') {
+						textNodes.push(child);
+					}
+				} else if (child.childNodes && child.childNodes.length > 0) {
+					visit(child);
+				}
+			}
+		};
+		visit(root);
+
+		const exactMatch = textNodes.find((node) => {
+			const trimmed = (node.nodeValue ?? '').trim();
+			return candidateNames.some((candidate) => candidate.trim() === trimmed);
+		});
+		if (exactMatch) {
+			return exactMatch;
+		}
+
+		return textNodes.length === 1 ? (textNodes[0] ?? null) : null;
 	}
 
 	private sortAndReorderSidebar(tabs: PluginTab[]): void {
