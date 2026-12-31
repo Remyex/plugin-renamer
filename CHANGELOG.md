@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Custom display names for installed community plugins in the settings sidebar.
-- Prefix-based grouping and live alphabetical re-sorting of plugins in the settings sidebar as you type.
-- Separate **Renamed plugins** and **Original plugins** sections in the plugin settings tab.
-- Automatic re-application of custom names after plugin manifests are reloaded, with restoration of `loadManifests` on unload.
-- Self-exclusion so the plugin cannot accidentally hide or misplace itself in the settings sidebar.
-- Non-destructive storage of custom names in plugin settings without modifying original plugin manifests on disk.
+- Custom display names for installed community plugins (including Plugin Renamer itself) in Obsidian's settings sidebar, stored non-destructively in `data.json`.
+- Compact, theme-aware, responsive settings table showing original names with plugin IDs underneath, custom names, and action buttons.
+- Inline editing triggered from the edit (`pencil`) button with live sidebar preview, `Enter`/blur save, `Escape` revert, and one-click reset (`rotate-ccw`).
+- Multi-word search across **All fields**, **Original name**, **Custom name**, or **Plugin ID**, with a clear (`×`) button and dynamic scope placeholder.
+- Filter tabs with live counts (**Renamed**, **All**, **Original**, and **Uninstalled** for orphaned entries with single removal and **Remove all**).
+- Sort menu supporting **Original name**, **Custom name**, and **Plugin ID** in ascending or descending order using natural, case-insensitive sorting (`Intl.Collator`).
+- Debounced and serialized settings persistence with validation, error handling, and automatic flush when closing the settings tab or unloading the plugin.
+- Automatic re-application of custom names and sidebar order after workspace layout initialization, `loadManifests`, `addSettingTab`, and `setting.open`, with full cleanup of memory, tab descriptors, DOM labels, DOM order, and wrappers on unload.
+- Nested text node updates for `tab.navEl` labels to preserve Obsidian's native layout elements, icons, and badges, with majority-container detection and no-op DOM reorder skipping.
+- Support for Obsidian **1.1.0+** on desktop and mobile.
