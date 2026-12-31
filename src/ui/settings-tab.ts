@@ -12,6 +12,10 @@ export class RenamerSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
+		this.render();
+	}
+
+	private render(): void {
 		const { containerEl } = this;
 		containerEl.empty();
 
@@ -40,6 +44,10 @@ export class RenamerSettingTab extends PluginSettingTab {
 			}
 		});
 
+		const uninstalledEntries = Object.entries(this.plugin.settings.customNames).filter(
+			([id]) => !hasOwn(manifests, id),
+		);
+
 		renamedPlugins.sort((a: PluginManifest, b: PluginManifest) => {
 			const nameA = (this.plugin.settings.customNames[a.id] ?? a.name).toLowerCase();
 			const nameB = (this.plugin.settings.customNames[b.id] ?? b.name).toLowerCase();
@@ -50,10 +58,21 @@ export class RenamerSettingTab extends PluginSettingTab {
 			return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
 		});
 
-		const renderPluginRow = (manifest: PluginManifest) => {
-			new Setting(containerEl)
-				.setName(manifest.id)
-				.setDesc(`Current name: ${manifest.name}`)
+		uninstalledEntries.sort(([idA], [idB]) => {
+			return idA.toLowerCase().localeCompare(idB.toLowerCase());
+		});
+
+		const saveSettings = (): void => {
+			this.plugin.saveSettings().catch((error: unknown) => {
+				console.error('Plugin Renamer: unexpected error saving settings', error);
+			});
+		};
+
+		const renderPluginRow = (manifest: PluginManifest, isRenamed: boolean) => {
+			const originalName = this.plugin.nameManager.getOriginalName(manifest.id, manifest.name);
+			const setting = new Setting(containerEl)
+				.setName(originalName)
+				.setDesc(`ID: ${manifest.id}`)
 				.addText((text) => {
 					text.setPlaceholder('Enter custom name...')
 						.setValue(this.plugin.settings.customNames[manifest.id] ?? '')
@@ -64,11 +83,27 @@ export class RenamerSettingTab extends PluginSettingTab {
 							} else {
 								this.plugin.settings.customNames[manifest.id] = trimmedValue;
 							}
-							this.plugin.saveSettings().catch((error: unknown) => {
-								console.error('Plugin Renamer: unexpected error saving settings', error);
-							});
+							saveSettings();
+						});
+
+					text.inputEl.addEventListener('blur', () => {
+						if (hasOwn(this.plugin.settings.customNames, manifest.id) !== isRenamed) {
+							this.render();
+						}
+					});
+				});
+
+			if (isRenamed) {
+				setting.addExtraButton((button) => {
+					button.setIcon('rotate-ccw')
+						.setTooltip('Reset to original name')
+						.onClick(() => {
+							delete this.plugin.settings.customNames[manifest.id];
+							saveSettings();
+							this.render();
 						});
 				});
+			}
 		};
 
 		if (renamedPlugins.length > 0) {
@@ -76,7 +111,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 				.setHeading()
 				.setName('Renamed plugins');
 
-			renamedPlugins.forEach(renderPluginRow);
+			renamedPlugins.forEach((manifest) => renderPluginRow(manifest, true));
 		}
 
 		if (originalPlugins.length > 0) {
@@ -84,7 +119,42 @@ export class RenamerSettingTab extends PluginSettingTab {
 				.setHeading()
 				.setName('Original plugins');
 
-			originalPlugins.forEach(renderPluginRow);
+			originalPlugins.forEach((manifest) => renderPluginRow(manifest, false));
+		}
+
+		if (uninstalledEntries.length > 0) {
+			new Setting(containerEl)
+				.setHeading()
+				.setName('Uninstalled plugins')
+				.addButton((button) => {
+					button.setButtonText('Remove all')
+						.onClick(() => {
+							for (const [id] of uninstalledEntries) {
+								delete this.plugin.settings.customNames[id];
+							}
+							saveSettings();
+							this.render();
+						});
+					button.buttonEl.addClass('mod-warning');
+				});
+
+			new Setting(containerEl)
+				.setDesc('Saved custom names for plugins that are not currently installed.');
+
+			for (const [id, customName] of uninstalledEntries) {
+				new Setting(containerEl)
+					.setName(id)
+					.setDesc(`Saved name: ${customName}`)
+					.addExtraButton((button) => {
+						button.setIcon('trash-2')
+							.setTooltip('Remove saved name')
+							.onClick(() => {
+								delete this.plugin.settings.customNames[id];
+								saveSettings();
+								this.render();
+							});
+					});
+			}
 		}
 	}
 }
