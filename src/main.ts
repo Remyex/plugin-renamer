@@ -1,6 +1,6 @@
 // noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
 
-import {App, Plugin, PluginManifest, PluginSettingTab, Setting} from 'obsidian';
+import {App, Notice, Plugin, PluginManifest, PluginSettingTab, Setting} from 'obsidian';
 
 interface PluginTab {
     id: string;
@@ -135,13 +135,24 @@ export default class PluginRenamer extends Plugin {
     }
 
     async loadSettings(): Promise<void> {
-        const loadedData: unknown = await this.loadData();
-        this.settings = parseSettings(loadedData);
+        try {
+            const loadedData: unknown = await this.loadData();
+            this.settings = parseSettings(loadedData);
+        } catch (error) {
+            console.error('Plugin Renamer: failed to load settings', error);
+            this.settings = parseSettings(null);
+            new Notice('Failed to load Plugin Renamer settings. Using defaults.');
+        }
     }
 
     async saveSettings(): Promise<void> {
-        await this.saveData(this.settings);
         this.applyToMemoryAndSidebar();
+        try {
+            await this.saveData(this.settings);
+        } catch (error) {
+            console.error('Plugin Renamer: failed to save settings', error);
+            new Notice('Failed to save Plugin Renamer settings.');
+        }
     }
 }
 
@@ -200,15 +211,15 @@ class RenamerSettingTab extends BaseSettingTab {
                     void text.setPlaceholder('Enter custom name...')
                         .setValue(this.plugin.settings.customNames[manifest.id] ?? '')
                         .onChange((value) => {
-                            void (async () => {
-                                const trimmedValue = value.trim();
-                                if (trimmedValue === '') {
-                                    delete this.plugin.settings.customNames[manifest.id];
-                                } else {
-                                    this.plugin.settings.customNames[manifest.id] = trimmedValue;
-                                }
-                                await this.plugin.saveSettings();
-                            })();
+                            const trimmedValue = value.trim();
+                            if (trimmedValue === '') {
+                                delete this.plugin.settings.customNames[manifest.id];
+                            } else {
+                                this.plugin.settings.customNames[manifest.id] = trimmedValue;
+                            }
+                            this.plugin.saveSettings().catch((error: unknown) => {
+                                console.error('Plugin Renamer: unexpected error saving settings', error);
+                            });
                         });
                     return text;
                 });
