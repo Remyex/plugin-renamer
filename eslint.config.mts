@@ -38,6 +38,8 @@ export default defineConfig(
 					brands: ['Plugin Renamer'],
 				},
 			],
+			// Keep imperative display() for minAppVersion 0.15.0 compatibility and custom interactive rows.
+			'obsidianmd/settings-tab/prefer-setting-definitions': 'off',
 		},
 	},
 );

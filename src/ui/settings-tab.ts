@@ -3,9 +3,7 @@ import type PluginRenamer from '../main';
 import { hasOwn } from '../settings';
 import type { InternalApp } from '../types';
 
-const BaseSettingTab = PluginSettingTab;
-
-export class RenamerSettingTab extends BaseSettingTab {
+export class RenamerSettingTab extends PluginSettingTab {
 	plugin: PluginRenamer;
 
 	constructor(app: App, plugin: PluginRenamer) {
@@ -17,11 +15,11 @@ export class RenamerSettingTab extends BaseSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 
-		void new Setting(containerEl)
+		new Setting(containerEl)
 			.setHeading()
-			.setName('Plugin renamer & grouper');
+			.setName('Plugin Renamer');
 
-		void new Setting(containerEl)
+		new Setting(containerEl)
 			.setDesc('Assign custom names to your plugins. Use prefixes (e.g., [UI], [sync]) to automatically group them. Watch the left sidebar update and re-sort instantly!');
 
 		const internalApp = this.app as InternalApp;
@@ -53,11 +51,11 @@ export class RenamerSettingTab extends BaseSettingTab {
 		});
 
 		const renderPluginRow = (manifest: PluginManifest) => {
-			void new Setting(containerEl)
+			new Setting(containerEl)
 				.setName(manifest.id)
 				.setDesc(`Current name: ${manifest.name}`)
 				.addText((text) => {
-					void text.setPlaceholder('Enter custom name...')
+					text.setPlaceholder('Enter custom name...')
 						.setValue(this.plugin.settings.customNames[manifest.id] ?? '')
 						.onChange((value) => {
 							const trimmedValue = value.trim();
@@ -70,12 +68,11 @@ export class RenamerSettingTab extends BaseSettingTab {
 								console.error('Plugin Renamer: unexpected error saving settings', error);
 							});
 						});
-					return text;
 				});
 		};
 
 		if (renamedPlugins.length > 0) {
-			void new Setting(containerEl)
+			new Setting(containerEl)
 				.setHeading()
 				.setName('Renamed plugins');
 
@@ -83,7 +80,7 @@ export class RenamerSettingTab extends BaseSettingTab {
 		}
 
 		if (originalPlugins.length > 0) {
-			void new Setting(containerEl)
+			new Setting(containerEl)
 				.setHeading()
 				.setName('Original plugins');
 

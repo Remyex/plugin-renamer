@@ -1,5 +1,3 @@
-// noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
-
 import { Notice, Plugin } from 'obsidian';
 import { PluginNameManager } from './renamer';
 import { parseSettings } from './settings';
