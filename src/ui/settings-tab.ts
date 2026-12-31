@@ -1,10 +1,24 @@
-import { App, PluginManifest, PluginSettingTab, Setting } from 'obsidian';
+import { App, PluginManifest, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import type PluginRenamer from '../main';
 import { compareNames, hasOwn } from '../settings';
 import type { InternalApp } from '../types';
 
+type FilterMode = 'renamed' | 'all' | 'original' | 'uninstalled';
+
+interface PluginRowData {
+	id: string;
+	originalName: string;
+	customName: string | undefined;
+	isUninstalled: boolean;
+}
+
 export class RenamerSettingTab extends PluginSettingTab {
 	plugin: PluginRenamer;
+	private filter: FilterMode | null = null;
+	private searchQuery = '';
+	private editingId: string | null = null;
+	private filterBarEl: HTMLElement | null = null;
+	private tableContainerEl: HTMLElement | null = null;
 
 	constructor(app: App, plugin: PluginRenamer) {
 		super(app, plugin);
@@ -16,6 +30,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 	}
 
 	hide(): void {
+		this.editingId = null;
 		this.plugin.flushPendingSave().catch((error: unknown) => {
 			console.error('Plugin Renamer: failed to flush settings when hiding tab', error);
 		});
@@ -29,138 +44,360 @@ export class RenamerSettingTab extends PluginSettingTab {
 			.setHeading()
 			.setName('Plugin Renamer');
 
-		new Setting(containerEl)
-			.setDesc('Assign custom names to your plugins. Use prefixes (e.g., [UI], [sync]) to automatically group them. Watch the left sidebar update and re-sort instantly!');
+		containerEl.createEl('p', {
+			cls: 'plugin-renamer-intro',
+			text: 'Assign custom names to group and re-sort plugins in the settings sidebar.',
+		});
 
+		const toolbarEl = containerEl.createDiv({ cls: 'plugin-renamer-toolbar' });
+		const searchInput = toolbarEl.createEl('input', {
+			cls: 'plugin-renamer-search',
+			type: 'search',
+			placeholder: 'Search by name or ID...',
+			value: this.searchQuery,
+		});
+		searchInput.addEventListener('input', () => {
+			this.searchQuery = searchInput.value;
+			this.renderTable();
+		});
+
+		this.filterBarEl = toolbarEl.createDiv({ cls: 'plugin-renamer-filter-bar' });
+		this.tableContainerEl = containerEl.createDiv();
+
+		this.ensureValidFilter();
+		this.renderFilterBar();
+		this.renderTable();
+	}
+
+	private collectData(): {
+		renamed: PluginRowData[];
+		original: PluginRowData[];
+		all: PluginRowData[];
+		uninstalled: PluginRowData[];
+	} {
 		const internalApp = this.app as InternalApp;
 		const manifests = internalApp.plugins?.manifests ?? {};
+		const customNames = this.plugin.settings.customNames;
 
-		const allPlugins = Object.values(manifests).filter(
-			(manifest) => manifest.id !== this.plugin.manifest.id,
+		const installedManifests = Object.values(manifests).filter(
+			(manifest: PluginManifest) => manifest.id !== this.plugin.manifest.id,
 		);
 
-		const renamedPlugins: PluginManifest[] = [];
-		const originalPlugins: PluginManifest[] = [];
+		const renamed: PluginRowData[] = [];
+		const original: PluginRowData[] = [];
+		const all: PluginRowData[] = [];
 
-		allPlugins.forEach((manifest: PluginManifest) => {
-			if (hasOwn(this.plugin.settings.customNames, manifest.id)) {
-				renamedPlugins.push(manifest);
-			} else {
-				originalPlugins.push(manifest);
-			}
-		});
-
-		const uninstalledEntries = Object.entries(this.plugin.settings.customNames).filter(
-			([id]) => !hasOwn(manifests, id),
-		);
-
-		renamedPlugins.sort((a: PluginManifest, b: PluginManifest) => {
-			const nameA = this.plugin.settings.customNames[a.id] ?? a.name;
-			const nameB = this.plugin.settings.customNames[b.id] ?? b.name;
-			return compareNames(nameA, nameB);
-		});
-
-		originalPlugins.sort((a: PluginManifest, b: PluginManifest) => {
-			return compareNames(a.name, b.name);
-		});
-
-		uninstalledEntries.sort(([idA], [idB]) => {
-			return compareNames(idA, idB);
-		});
-
-		const saveSettings = (): void => {
-			this.plugin.saveSettings().catch((error: unknown) => {
-				console.error('Plugin Renamer: unexpected error saving settings', error);
-			});
-		};
-
-		const renderPluginRow = (manifest: PluginManifest, isRenamed: boolean) => {
+		for (const manifest of installedManifests) {
 			const originalName = this.plugin.nameManager.getOriginalName(manifest.id, manifest.name);
-			const setting = new Setting(containerEl)
-				.setName(originalName)
-				.setDesc(`ID: ${manifest.id}`)
-				.addText((text) => {
-					text.setPlaceholder('Enter custom name...')
-						.setValue(this.plugin.settings.customNames[manifest.id] ?? '')
-						.onChange((value) => {
-							const trimmedValue = value.trim();
-							if (trimmedValue === '') {
-								delete this.plugin.settings.customNames[manifest.id];
-							} else {
-								this.plugin.settings.customNames[manifest.id] = trimmedValue;
-							}
-							this.plugin.scheduleSaveSettings();
-						});
+			const customName = hasOwn(customNames, manifest.id) ? customNames[manifest.id] : undefined;
+			const row: PluginRowData = {
+				id: manifest.id,
+				originalName,
+				customName,
+				isUninstalled: false,
+			};
+			all.push(row);
+			if (customName !== undefined) {
+				renamed.push(row);
+			} else {
+				original.push(row);
+			}
+		}
 
-					text.inputEl.addEventListener('blur', () => {
-						if (hasOwn(this.plugin.settings.customNames, manifest.id) !== isRenamed) {
-							this.render();
-						}
-					});
-				});
+		const uninstalled: PluginRowData[] = Object.entries(customNames)
+			.filter(([id]) => !hasOwn(manifests, id))
+			.map(([id, customName]) => ({
+				id,
+				originalName: id,
+				customName,
+				isUninstalled: true,
+			}));
 
-			if (isRenamed) {
-				setting.addExtraButton((button) => {
-					button.setIcon('rotate-ccw')
-						.setTooltip('Reset to original name')
-						.onClick(() => {
-							delete this.plugin.settings.customNames[manifest.id];
-							saveSettings();
-							this.render();
-						});
+		renamed.sort((a, b) => compareNames(a.customName ?? a.originalName, b.customName ?? b.originalName));
+		original.sort((a, b) => compareNames(a.originalName, b.originalName));
+		all.sort((a, b) => compareNames(a.originalName, b.originalName));
+		uninstalled.sort((a, b) => compareNames(a.id, b.id));
+
+		return { renamed, original, all, uninstalled };
+	}
+
+	private ensureValidFilter(): void {
+		const { renamed, uninstalled } = this.collectData();
+		if (this.filter === null) {
+			this.filter = renamed.length > 0 ? 'renamed' : 'all';
+		} else if (this.filter === 'uninstalled' && uninstalled.length === 0) {
+			this.filter = renamed.length > 0 ? 'renamed' : 'all';
+		}
+	}
+
+	private renderFilterBar(): void {
+		const filterBarEl = this.filterBarEl;
+		if (!filterBarEl) {
+			return;
+		}
+		filterBarEl.empty();
+
+		const data = this.collectData();
+		const filtersEl = filterBarEl.createDiv({ cls: 'plugin-renamer-filters' });
+
+		const tabs: { mode: FilterMode; label: string; count: number }[] = [
+			{ mode: 'renamed', label: 'Renamed', count: data.renamed.length },
+			{ mode: 'all', label: 'All', count: data.all.length },
+			{ mode: 'original', label: 'Original', count: data.original.length },
+		];
+		if (data.uninstalled.length > 0) {
+			tabs.push({ mode: 'uninstalled', label: 'Uninstalled', count: data.uninstalled.length });
+		}
+
+		for (const tab of tabs) {
+			const btn = filtersEl.createEl('button', {
+				cls: 'plugin-renamer-filter-btn',
+				text: `${tab.label} (${tab.count})`,
+			});
+			btn.type = 'button';
+			if (this.filter === tab.mode) {
+				btn.addClass('is-active');
+			}
+			btn.addEventListener('click', () => {
+				if (this.filter === tab.mode) {
+					return;
+				}
+				this.editingId = null;
+				this.filter = tab.mode;
+				this.renderFilterBar();
+				this.renderTable();
+			});
+		}
+
+		if (this.filter === 'uninstalled' && data.uninstalled.length > 0) {
+			const removeAllBtn = filterBarEl.createEl('button', {
+				cls: 'mod-warning',
+				text: 'Remove all',
+			});
+			removeAllBtn.type = 'button';
+			removeAllBtn.addEventListener('click', () => {
+				for (const row of data.uninstalled) {
+					delete this.plugin.settings.customNames[row.id];
+				}
+				this.saveImmediate();
+				this.refreshView();
+			});
+		}
+	}
+
+	private renderTable(): void {
+		const container = this.tableContainerEl;
+		if (!container) {
+			return;
+		}
+		container.empty();
+
+		const data = this.collectData();
+		const activeFilter = this.filter ?? 'all';
+		const rows = data[activeFilter];
+		const query = this.searchQuery.trim().toLowerCase();
+
+		const filteredRows = query === ''
+			? rows
+			: rows.filter((row) => {
+				return (
+					row.originalName.toLowerCase().includes(query) ||
+					row.id.toLowerCase().includes(query) ||
+					(row.customName?.toLowerCase().includes(query) ?? false)
+				);
+			});
+
+		const wrapEl = container.createDiv({ cls: 'plugin-renamer-table-wrap' });
+		if (filteredRows.length === 0) {
+			const message = query !== ''
+				? 'No plugins match your search.'
+				: activeFilter === 'renamed'
+					? 'No renamed plugins yet. Select All to rename one.'
+					: 'No plugins to display.';
+			wrapEl.createDiv({ cls: 'plugin-renamer-empty', text: message });
+			return;
+		}
+
+		const tableEl = wrapEl.createEl('table', { cls: 'plugin-renamer-table' });
+		const theadEl = tableEl.createEl('thead');
+		const headerRow = theadEl.createEl('tr');
+		headerRow.createEl('th', {
+			cls: 'plugin-renamer-col-plugin',
+			text: activeFilter === 'uninstalled' ? 'Plugin ID' : 'Original name',
+		});
+		headerRow.createEl('th', {
+			cls: 'plugin-renamer-col-custom',
+			text: activeFilter === 'uninstalled' ? 'Saved name' : 'Custom name',
+		});
+		headerRow.createEl('th', {
+			cls: 'plugin-renamer-col-actions',
+			text: 'Actions',
+		});
+
+		const tbodyEl = tableEl.createEl('tbody');
+		for (const row of filteredRows) {
+			this.renderRow(tbodyEl, row);
+		}
+	}
+
+	private renderRow(tbodyEl: HTMLElement, row: PluginRowData): void {
+		const tr = tbodyEl.createEl('tr');
+
+		const pluginTd = tr.createEl('td', { cls: 'plugin-renamer-cell-plugin' });
+		if (row.isUninstalled) {
+			pluginTd.createDiv({ cls: 'plugin-renamer-plugin-id', text: row.id });
+		} else {
+			pluginTd.createDiv({ cls: 'plugin-renamer-plugin-name', text: row.originalName });
+			pluginTd.createDiv({ cls: 'plugin-renamer-plugin-id', text: row.id });
+		}
+
+		const customTd = tr.createEl('td', { cls: 'plugin-renamer-cell-custom' });
+		const isEditing = !row.isUninstalled && this.editingId === row.id;
+
+		if (isEditing) {
+			this.renderInlineEditor(customTd, row);
+		} else {
+			if (!row.isUninstalled) {
+				customTd.addClass('plugin-renamer-custom-cell');
+				customTd.addEventListener('click', () => {
+					this.editingId = row.id;
+					this.renderTable();
 				});
 			}
+			const hasCustom = row.customName !== undefined;
+			const textEl = customTd.createSpan({
+				cls: 'plugin-renamer-custom-text',
+				text: hasCustom ? row.customName : '—',
+			});
+			if (!hasCustom) {
+				textEl.addClass('is-empty');
+			}
+		}
+
+		const actionsTd = tr.createEl('td', { cls: 'plugin-renamer-cell-actions' });
+		const actionsEl = actionsTd.createDiv({ cls: 'plugin-renamer-actions' });
+
+		if (row.isUninstalled) {
+			this.createActionButton(actionsEl, 'trash-2', 'Remove saved name', () => {
+				delete this.plugin.settings.customNames[row.id];
+				this.saveImmediate();
+				this.refreshView();
+			});
+			return;
+		}
+
+		this.createActionButton(actionsEl, 'pencil', 'Edit custom name', () => {
+			this.editingId = row.id;
+			this.refreshView();
+		});
+
+		if (row.customName !== undefined) {
+			this.createActionButton(actionsEl, 'rotate-ccw', 'Reset to original name', () => {
+				delete this.plugin.settings.customNames[row.id];
+				if (this.editingId === row.id) {
+					this.editingId = null;
+				}
+				this.saveImmediate();
+				this.refreshView();
+			});
+		}
+	}
+
+	private renderInlineEditor(cellEl: HTMLElement, row: PluginRowData): void {
+		const previousValue = row.customName ?? '';
+		const inputEl = cellEl.createEl('input', {
+			cls: 'plugin-renamer-inline-input',
+			type: 'text',
+			placeholder: 'Custom name',
+			value: previousValue,
+		});
+
+		let closed = false;
+		const finishEditing = (cancelled: boolean): void => {
+			if (closed) {
+				return;
+			}
+			closed = true;
+
+			if (cancelled) {
+				if (inputEl.value.trim() !== previousValue.trim()) {
+					this.applyCustomNameValue(row.id, previousValue);
+					this.plugin.scheduleSaveSettings();
+				}
+			} else if (inputEl.value.trim() !== previousValue.trim()) {
+				this.applyCustomNameValue(row.id, inputEl.value);
+				this.saveImmediate();
+			}
+
+			this.editingId = null;
+			this.refreshView();
 		};
 
-		if (renamedPlugins.length > 0) {
-			new Setting(containerEl)
-				.setHeading()
-				.setName('Renamed plugins');
+		inputEl.addEventListener('input', () => {
+			this.applyCustomNameValue(row.id, inputEl.value);
+			this.plugin.scheduleSaveSettings();
+		});
 
-			renamedPlugins.forEach((manifest) => renderPluginRow(manifest, true));
-		}
-
-		if (originalPlugins.length > 0) {
-			new Setting(containerEl)
-				.setHeading()
-				.setName('Original plugins');
-
-			originalPlugins.forEach((manifest) => renderPluginRow(manifest, false));
-		}
-
-		if (uninstalledEntries.length > 0) {
-			new Setting(containerEl)
-				.setHeading()
-				.setName('Uninstalled plugins')
-				.addButton((button) => {
-					button.setButtonText('Remove all')
-						.onClick(() => {
-							for (const [id] of uninstalledEntries) {
-								delete this.plugin.settings.customNames[id];
-							}
-							saveSettings();
-							this.render();
-						});
-					button.buttonEl.addClass('mod-warning');
-				});
-
-			new Setting(containerEl)
-				.setDesc('Saved custom names for plugins that are not currently installed.');
-
-			for (const [id, customName] of uninstalledEntries) {
-				new Setting(containerEl)
-					.setName(id)
-					.setDesc(`Saved name: ${customName}`)
-					.addExtraButton((button) => {
-						button.setIcon('trash-2')
-							.setTooltip('Remove saved name')
-							.onClick(() => {
-								delete this.plugin.settings.customNames[id];
-								saveSettings();
-								this.render();
-							});
-					});
+		inputEl.addEventListener('keydown', (event: KeyboardEvent) => {
+			if (event.key === 'Enter') {
+				event.preventDefault();
+				finishEditing(false);
+			} else if (event.key === 'Escape') {
+				event.preventDefault();
+				finishEditing(true);
 			}
+		});
+
+		inputEl.addEventListener('blur', () => {
+			finishEditing(false);
+		});
+
+		inputEl.focus();
+		inputEl.select();
+	}
+
+	private applyCustomNameValue(id: string, rawValue: string): void {
+		const trimmed = rawValue.trim();
+		if (trimmed === '') {
+			delete this.plugin.settings.customNames[id];
+		} else {
+			this.plugin.settings.customNames[id] = trimmed;
 		}
+	}
+
+	private createActionButton(
+		parentEl: HTMLElement,
+		icon: string,
+		label: string,
+		onClick: () => void,
+	): void {
+		const btn = parentEl.createEl('button', {
+			cls: 'clickable-icon plugin-renamer-action-btn',
+			attr: {
+				type: 'button',
+				'aria-label': label,
+				title: label,
+			},
+		});
+		setIcon(btn, icon);
+		btn.addEventListener('mousedown', (event: MouseEvent) => {
+			// Prevent inline editor blur from firing and re-rendering before click completes.
+			if (this.editingId !== null) {
+				event.preventDefault();
+			}
+		});
+		btn.addEventListener('click', onClick);
+	}
+
+	private saveImmediate(): void {
+		this.plugin.saveSettings().catch((error: unknown) => {
+			console.error('Plugin Renamer: unexpected error saving settings', error);
+		});
+	}
+
+	private refreshView(): void {
+		this.ensureValidFilter();
+		this.renderFilterBar();
+		this.renderTable();
 	}
 }
