@@ -26,6 +26,41 @@ const DEFAULT_SETTINGS: RenamerSettings = {
     customNames: {}
 };
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sanitizeCustomNames(value: unknown): Record<string, string> {
+    const result: Record<string, string> = {};
+    if (!isPlainObject(value)) {
+        return result;
+    }
+
+    for (const [id, name] of Object.entries(value)) {
+        if (id === '__proto__' || id === 'constructor' || id === 'prototype') {
+            continue;
+        }
+        if (typeof name === 'string') {
+            const trimmed = name.trim();
+            if (trimmed !== '') {
+                result[id] = trimmed;
+            }
+        }
+    }
+
+    return result;
+}
+
+function parseSettings(raw: unknown): RenamerSettings {
+    if (!isPlainObject(raw)) {
+        return {customNames: {...DEFAULT_SETTINGS.customNames}};
+    }
+
+    return {
+        customNames: sanitizeCustomNames(raw.customNames)
+    };
+}
+
 export default class PluginRenamer extends Plugin {
     settings!: RenamerSettings;
     private originalLoadManifests!: () => Promise<void>;
@@ -100,8 +135,8 @@ export default class PluginRenamer extends Plugin {
     }
 
     async loadSettings(): Promise<void> {
-        const loadedData = (await this.loadData()) as Partial<RenamerSettings> | null;
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, loadedData);
+        const loadedData: unknown = await this.loadData();
+        this.settings = parseSettings(loadedData);
     }
 
     async saveSettings(): Promise<void> {
