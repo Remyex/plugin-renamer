@@ -67,8 +67,8 @@ export class PluginNameManager {
 				if (customName !== undefined) {
 					this.applyTabName(tab, customName);
 
-					if (tab.navEl && tab.navEl.innerText !== customName) {
-						tab.navEl.innerText = customName;
+					if (tab.navEl) {
+						this.setNavElementLabel(tab.navEl, customName);
 					}
 				} else if (this.originalTabStates.has(tab)) {
 					this.restoreTab(tab);
@@ -163,11 +163,27 @@ export class PluginNameManager {
 		}
 
 		const restoredName = tab.name ?? original.name;
-		if (tab.navEl && tab.navEl.innerText !== restoredName) {
-			tab.navEl.innerText = restoredName;
+		if (tab.navEl) {
+			this.setNavElementLabel(tab.navEl, restoredName);
 		}
 
 		this.originalTabStates.delete(tab);
+	}
+
+	private setNavElementLabel(navEl: HTMLElement, label: string): void {
+		if (navEl.childElementCount === 0) {
+			if (navEl.textContent !== label) {
+				navEl.textContent = label;
+			}
+			return;
+		}
+
+		const textNode = Array.from(navEl.childNodes).find(
+			(node) => node.nodeType === 3 && (node.nodeValue ?? '').trim() !== '',
+		);
+		if (textNode && textNode.nodeValue !== label) {
+			textNode.nodeValue = label;
+		}
 	}
 
 	private sortAndReorderSidebar(tabs: PluginTab[]): void {
