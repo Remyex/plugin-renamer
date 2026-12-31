@@ -31,7 +31,10 @@ export function collectPluginRows(
 	const original: PluginRowData[] = [];
 	const all: PluginRowData[] = [];
 
-	for (const manifest of Object.values(manifests)) {
+	const installedManifests = Object.values(manifests);
+	const hasInstalledManifests = installedManifests.length > 0;
+
+	for (const manifest of installedManifests) {
 		const originalName = getOriginalName(manifest.id, manifest.name);
 		const customName = hasOwn(customNames, manifest.id) ? customNames[manifest.id] : undefined;
 		const row: PluginRowData = {
@@ -48,14 +51,16 @@ export function collectPluginRows(
 		}
 	}
 
-	const uninstalled: PluginRowData[] = Object.entries(customNames)
-		.filter(([id]) => !hasOwn(manifests, id))
-		.map(([id, customName]) => ({
-			id,
-			originalName: id,
-			customName,
-			isUninstalled: true,
-		}));
+	const uninstalled: PluginRowData[] = hasInstalledManifests
+		? Object.entries(customNames)
+			.filter(([id]) => !hasOwn(manifests, id))
+			.map(([id, customName]) => ({
+				id,
+				originalName: id,
+				customName,
+				isUninstalled: true,
+			}))
+		: [];
 
 	const multiplier = sortDirection === 'asc' ? 1 : -1;
 	const sortRows = (rows: PluginRowData[]): void => {

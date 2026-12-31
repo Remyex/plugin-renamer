@@ -246,11 +246,13 @@ export class RenamerSettingTab extends PluginSettingTab {
 
 		const wrapEl = container.createDiv({ cls: 'plugin-renamer-table-wrap' });
 		if (filteredRows.length === 0) {
-			const message = terms.length > 0
-				? 'No plugins match your search.'
-				: activeFilter === 'renamed'
-					? 'No renamed plugins yet. Select All to rename one.'
-					: 'No plugins to display.';
+			const message = data.all.length === 0
+				? 'Could not read installed plugins from Obsidian. Your saved names are preserved.'
+				: terms.length > 0
+					? 'No plugins match your search.'
+					: activeFilter === 'renamed'
+						? 'No renamed plugins yet. Select All to rename one.'
+						: 'No plugins to display.';
 			wrapEl.createDiv({ cls: 'plugin-renamer-empty', text: message });
 			return;
 		}
