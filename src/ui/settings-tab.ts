@@ -282,21 +282,18 @@ export class RenamerSettingTab extends PluginSettingTab {
 		const data = this.collectData();
 		const activeFilter = this.filter ?? 'all';
 		const rows = data[activeFilter];
-		const query = this.searchQuery.trim().toLowerCase();
+		const terms = this.searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
-		const filteredRows = query === ''
+		const filteredRows = terms.length === 0
 			? rows
 			: rows.filter((row) => {
-				return (
-					row.originalName.toLowerCase().includes(query) ||
-					row.id.toLowerCase().includes(query) ||
-					(row.customName?.toLowerCase().includes(query) ?? false)
-				);
+				const haystack = `${row.originalName}\n${row.id}\n${row.customName ?? ''}`.toLowerCase();
+				return terms.every((term) => haystack.includes(term));
 			});
 
 		const wrapEl = container.createDiv({ cls: 'plugin-renamer-table-wrap' });
 		if (filteredRows.length === 0) {
-			const message = query !== ''
+			const message = terms.length > 0
 				? 'No plugins match your search.'
 				: activeFilter === 'renamed'
 					? 'No renamed plugins yet. Select All to rename one.'
