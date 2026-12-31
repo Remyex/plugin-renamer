@@ -28,6 +28,7 @@ export interface OriginalManifestState {
 export interface OriginalTabState {
 	descriptor: PropertyDescriptor | undefined;
 	name: string;
+	appliedName: string;
 }
 
 export const DEFAULT_SETTINGS: RenamerSettings = {

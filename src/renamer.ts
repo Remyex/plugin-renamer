@@ -65,17 +65,7 @@ export class PluginNameManager {
 				const customName = hasCustomName ? customNames[tab.id] : undefined;
 
 				if (customName !== undefined) {
-					if (!this.originalTabStates.has(tab)) {
-						this.originalTabStates.set(tab, {
-							descriptor: Object.getOwnPropertyDescriptor(tab, 'name'),
-							name: tab.name,
-						});
-					}
-
-					Object.defineProperty(tab, 'name', {
-						get: () => customName,
-						configurable: true,
-					});
+					this.applyTabName(tab, customName);
 
 					if (tab.navEl && tab.navEl.innerText !== customName) {
 						tab.navEl.innerText = customName;
@@ -117,16 +107,59 @@ export class PluginNameManager {
 		return this.originalManifestStates.get(id)?.originalName ?? fallbackName;
 	}
 
+	private applyTabName(tab: PluginTab, customName: string): void {
+		const existing = this.originalTabStates.get(tab);
+		if (existing) {
+			existing.appliedName = customName;
+			return;
+		}
+
+		const descriptor = Object.getOwnPropertyDescriptor(tab, 'name');
+		if (descriptor && descriptor.configurable === false) {
+			return;
+		}
+
+		const state: OriginalTabState = {
+			descriptor,
+			name: tab.name,
+			appliedName: customName,
+		};
+
+		try {
+			Object.defineProperty(tab, 'name', {
+				configurable: true,
+				enumerable: descriptor?.enumerable ?? true,
+				get: () => state.appliedName,
+				set: (value: string) => {
+					state.name = value;
+				},
+			});
+			this.originalTabStates.set(tab, state);
+		} catch (error) {
+			console.error(`Plugin Renamer: failed to override tab name for ${tab.id}`, error);
+		}
+	}
+
 	private restoreTab(tab: PluginTab): void {
 		const original = this.originalTabStates.get(tab);
 		if (!original) {
 			return;
 		}
 
-		if (original.descriptor) {
-			Object.defineProperty(tab, 'name', original.descriptor);
-		} else {
-			delete (tab as Partial<PluginTab>).name;
+		const currentDescriptor = Object.getOwnPropertyDescriptor(tab, 'name');
+		if (!currentDescriptor || currentDescriptor.configurable !== false) {
+			try {
+				if (original.descriptor) {
+					Object.defineProperty(tab, 'name', original.descriptor);
+					if (original.descriptor.writable && tab.name !== original.name) {
+						tab.name = original.name;
+					}
+				} else {
+					delete (tab as Partial<PluginTab>).name;
+				}
+			} catch (error) {
+				console.error(`Plugin Renamer: failed to restore tab name for ${tab.id}`, error);
+			}
 		}
 
 		const restoredName = tab.name ?? original.name;
