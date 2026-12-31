@@ -15,6 +15,12 @@ export class RenamerSettingTab extends PluginSettingTab {
 		this.render();
 	}
 
+	hide(): void {
+		this.plugin.flushPendingSave().catch((error: unknown) => {
+			console.error('Plugin Renamer: failed to flush settings when hiding tab', error);
+		});
+	}
+
 	private render(): void {
 		const { containerEl } = this;
 		containerEl.empty();
@@ -83,7 +89,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 							} else {
 								this.plugin.settings.customNames[manifest.id] = trimmedValue;
 							}
-							saveSettings();
+							this.plugin.scheduleSaveSettings();
 						});
 
 					text.inputEl.addEventListener('blur', () => {
