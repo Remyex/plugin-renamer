@@ -1,4 +1,4 @@
-import { App, Menu, PluginManifest, PluginSettingTab, Setting, setIcon } from 'obsidian';
+import { App, Menu, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import type PluginRenamer from '../main';
 import { compareNames, hasOwn } from '../settings';
 import type { InternalApp } from '../types';
@@ -83,9 +83,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 		const manifests = internalApp.plugins?.manifests ?? {};
 		const customNames = this.plugin.settings.customNames;
 
-		const installedManifests = Object.values(manifests).filter(
-			(manifest: PluginManifest) => manifest.id !== this.plugin.manifest.id,
-		);
+		const installedManifests = Object.values(manifests);
 
 		const renamed: PluginRowData[] = [];
 		const original: PluginRowData[] = [];
