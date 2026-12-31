@@ -1,9 +1,11 @@
-import { App, PluginManifest, PluginSettingTab, Setting, setIcon } from 'obsidian';
+import { App, Menu, PluginManifest, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import type PluginRenamer from '../main';
 import { compareNames, hasOwn } from '../settings';
 import type { InternalApp } from '../types';
 
 type FilterMode = 'renamed' | 'all' | 'original' | 'uninstalled';
+type SortField = 'original' | 'custom' | 'id';
+type SortDirection = 'asc' | 'desc';
 
 interface PluginRowData {
 	id: string;
@@ -15,6 +17,8 @@ interface PluginRowData {
 export class RenamerSettingTab extends PluginSettingTab {
 	plugin: PluginRenamer;
 	private filter: FilterMode | null = null;
+	private sortField: SortField = 'custom';
+	private sortDirection: SortDirection = 'asc';
 	private searchQuery = '';
 	private editingId: string | null = null;
 	private filterBarEl: HTMLElement | null = null;
@@ -113,10 +117,28 @@ export class RenamerSettingTab extends PluginSettingTab {
 				isUninstalled: true,
 			}));
 
-		renamed.sort((a, b) => compareNames(a.customName ?? a.originalName, b.customName ?? b.originalName));
-		original.sort((a, b) => compareNames(a.originalName, b.originalName));
-		all.sort((a, b) => compareNames(a.originalName, b.originalName));
-		uninstalled.sort((a, b) => compareNames(a.id, b.id));
+		const sortMultiplier = this.sortDirection === 'asc' ? 1 : -1;
+		const sortRows = (rows: PluginRowData[]): void => {
+			rows.sort((a, b) => {
+				let cmp = 0;
+				if (this.sortField === 'id') {
+					cmp = compareNames(a.id, b.id);
+				} else if (this.sortField === 'custom') {
+					cmp = compareNames(a.customName ?? a.originalName, b.customName ?? b.originalName);
+				} else {
+					cmp = compareNames(a.originalName, b.originalName);
+				}
+				if (cmp === 0) {
+					cmp = compareNames(a.id, b.id);
+				}
+				return cmp * sortMultiplier;
+			});
+		};
+
+		sortRows(renamed);
+		sortRows(original);
+		sortRows(all);
+		sortRows(uninstalled);
 
 		return { renamed, original, all, uninstalled };
 	}
@@ -169,8 +191,10 @@ export class RenamerSettingTab extends PluginSettingTab {
 			});
 		}
 
+		const rightControlsEl = filterBarEl.createDiv({ cls: 'plugin-renamer-filter-actions' });
+
 		if (this.filter === 'uninstalled' && data.uninstalled.length > 0) {
-			const removeAllBtn = filterBarEl.createEl('button', {
+			const removeAllBtn = rightControlsEl.createEl('button', {
 				cls: 'mod-warning',
 				text: 'Remove all',
 			});
@@ -183,6 +207,71 @@ export class RenamerSettingTab extends PluginSettingTab {
 				this.refreshView();
 			});
 		}
+
+		const sortLabel = this.getSortButtonLabel();
+		const sortBtn = rightControlsEl.createEl('button', {
+			cls: 'clickable-icon plugin-renamer-sort-btn',
+			attr: {
+				type: 'button',
+				'aria-label': sortLabel,
+				title: sortLabel,
+			},
+		});
+		setIcon(sortBtn, 'arrow-up-down');
+		sortBtn.addEventListener('click', (event: MouseEvent) => {
+			this.openSortMenu(event);
+		});
+	}
+
+	private getSortButtonLabel(): string {
+		const fieldLabel = this.sortField === 'original'
+			? 'Original name'
+			: this.sortField === 'custom'
+				? 'Custom name'
+				: 'Plugin ID';
+		const dirLabel = this.sortDirection === 'asc' ? 'ascending' : 'descending';
+		return `Sort by ${fieldLabel} (${dirLabel})`;
+	}
+
+	private openSortMenu(event: MouseEvent): void {
+		const menu = new Menu();
+
+		const addFieldItem = (field: SortField, title: string): void => {
+			menu.addItem((item) => {
+				item.setTitle(title)
+					.setChecked(this.sortField === field)
+					.onClick(() => {
+						this.sortField = field;
+						this.refreshView();
+					});
+			});
+		};
+
+		addFieldItem('original', 'Original name');
+		addFieldItem('custom', 'Custom name');
+		addFieldItem('id', 'Plugin ID');
+
+		menu.addSeparator();
+
+		menu.addItem((item) => {
+			item.setTitle('Ascending')
+				.setChecked(this.sortDirection === 'asc')
+				.onClick(() => {
+					this.sortDirection = 'asc';
+					this.refreshView();
+				});
+		});
+
+		menu.addItem((item) => {
+			item.setTitle('Descending')
+				.setChecked(this.sortDirection === 'desc')
+				.onClick(() => {
+					this.sortDirection = 'desc';
+					this.refreshView();
+				});
+		});
+
+		menu.showAtMouseEvent(event);
 	}
 
 	private renderTable(): void {
@@ -257,13 +346,6 @@ export class RenamerSettingTab extends PluginSettingTab {
 		if (isEditing) {
 			this.renderInlineEditor(customTd, row);
 		} else {
-			if (!row.isUninstalled) {
-				customTd.addClass('plugin-renamer-custom-cell');
-				customTd.addEventListener('click', () => {
-					this.editingId = row.id;
-					this.renderTable();
-				});
-			}
 			const hasCustom = row.customName !== undefined;
 			const textEl = customTd.createSpan({
 				cls: 'plugin-renamer-custom-text',

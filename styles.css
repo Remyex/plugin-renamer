@@ -29,6 +29,16 @@
 	gap: var(--size-2-2);
 }
 
+.plugin-renamer-filter-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+}
+
+.plugin-renamer-sort-btn {
+	padding: var(--size-2-1);
+}
+
 .plugin-renamer-filter-btn {
 	font-size: var(--font-ui-smaller);
 	padding: var(--size-2-1) var(--size-4-2);
@@ -118,10 +128,6 @@
 	font-family: var(--font-monospace);
 	margin-top: 2px;
 	line-height: 1.25;
-}
-
-.plugin-renamer-custom-cell {
-	cursor: text;
 }
 
 .plugin-renamer-custom-text {
