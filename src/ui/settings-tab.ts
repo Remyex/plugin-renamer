@@ -6,6 +6,7 @@ import type { InternalApp } from '../types';
 type FilterMode = 'renamed' | 'all' | 'original' | 'uninstalled';
 type SortField = 'original' | 'custom' | 'id';
 type SortDirection = 'asc' | 'desc';
+type SearchScope = 'all' | 'original' | 'custom' | 'id';
 
 interface PluginRowData {
 	id: string;
@@ -19,6 +20,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 	private filter: FilterMode | null = null;
 	private sortField: SortField = 'custom';
 	private sortDirection: SortDirection = 'asc';
+	private searchScope: SearchScope = 'all';
 	private searchQuery = '';
 	private editingId: string | null = null;
 	private filterBarEl: HTMLElement | null = null;
@@ -54,15 +56,57 @@ export class RenamerSettingTab extends PluginSettingTab {
 		});
 
 		const toolbarEl = containerEl.createDiv({ cls: 'plugin-renamer-toolbar' });
-		const searchInput = toolbarEl.createEl('input', {
+		const searchRowEl = toolbarEl.createDiv({ cls: 'plugin-renamer-search-row' });
+		const searchWrapEl = searchRowEl.createDiv({ cls: 'plugin-renamer-search-wrap' });
+
+		const searchInput = searchWrapEl.createEl('input', {
 			cls: 'plugin-renamer-search',
-			type: 'search',
-			placeholder: 'Search by name or ID...',
+			type: 'text',
+			placeholder: this.getSearchPlaceholder(),
 			value: this.searchQuery,
 		});
+
+		const clearBtn = searchWrapEl.createEl('button', {
+			cls: 'clickable-icon plugin-renamer-search-clear',
+			attr: {
+				type: 'button',
+				'aria-label': 'Clear search',
+				title: 'Clear search',
+			},
+		});
+		setIcon(clearBtn, 'x');
+
+		const updateClearVisibility = (): void => {
+			clearBtn.toggleClass('is-visible', this.searchQuery.length > 0);
+		};
+		updateClearVisibility();
+
 		searchInput.addEventListener('input', () => {
 			this.searchQuery = searchInput.value;
+			updateClearVisibility();
 			this.renderTable();
+		});
+
+		clearBtn.addEventListener('click', () => {
+			this.searchQuery = '';
+			searchInput.value = '';
+			updateClearVisibility();
+			this.renderTable();
+			searchInput.focus();
+		});
+
+		const scopeLabel = this.getSearchScopeLabel();
+		const scopeBtn = searchRowEl.createEl('button', {
+			cls: 'clickable-icon plugin-renamer-scope-btn',
+			attr: {
+				type: 'button',
+				'aria-label': scopeLabel,
+				title: scopeLabel,
+			},
+		});
+		setIcon(scopeBtn, 'filter');
+		scopeBtn.addEventListener('click', (event: MouseEvent) => {
+			this.openSearchScopeMenu(event, searchInput, scopeBtn);
 		});
 
 		this.filterBarEl = toolbarEl.createDiv({ cls: 'plugin-renamer-filter-bar' });
@@ -272,6 +316,62 @@ export class RenamerSettingTab extends PluginSettingTab {
 		menu.showAtMouseEvent(event);
 	}
 
+	private getSearchPlaceholder(): string {
+		switch (this.searchScope) {
+			case 'original':
+				return 'Search by original name...';
+			case 'custom':
+				return 'Search by custom name...';
+			case 'id':
+				return 'Search by plugin ID...';
+			case 'all':
+				return 'Search by name or ID...';
+		}
+	}
+
+	private getSearchScopeLabel(): string {
+		switch (this.searchScope) {
+			case 'original':
+				return 'Search in: Original name';
+			case 'custom':
+				return 'Search in: Custom name';
+			case 'id':
+				return 'Search in: Plugin ID';
+			case 'all':
+				return 'Search in: All fields';
+		}
+	}
+
+	private openSearchScopeMenu(
+		event: MouseEvent,
+		searchInput: HTMLInputElement,
+		scopeBtn: HTMLButtonElement,
+	): void {
+		const menu = new Menu();
+
+		const addScopeItem = (scope: SearchScope, title: string): void => {
+			menu.addItem((item) => {
+				item.setTitle(title)
+					.setChecked(this.searchScope === scope)
+					.onClick(() => {
+						this.searchScope = scope;
+						searchInput.placeholder = this.getSearchPlaceholder();
+						const label = this.getSearchScopeLabel();
+						scopeBtn.setAttribute('aria-label', label);
+						scopeBtn.setAttribute('title', label);
+						this.renderTable();
+					});
+			});
+		};
+
+		addScopeItem('all', 'All fields');
+		addScopeItem('original', 'Original name');
+		addScopeItem('custom', 'Custom name');
+		addScopeItem('id', 'Plugin ID');
+
+		menu.showAtMouseEvent(event);
+	}
+
 	private renderTable(): void {
 		const container = this.tableContainerEl;
 		if (!container) {
@@ -287,7 +387,7 @@ export class RenamerSettingTab extends PluginSettingTab {
 		const filteredRows = terms.length === 0
 			? rows
 			: rows.filter((row) => {
-				const haystack = `${row.originalName}\n${row.id}\n${row.customName ?? ''}`.toLowerCase();
+				const haystack = this.getSearchHaystack(row);
 				return terms.every((term) => haystack.includes(term));
 			});
 
@@ -321,6 +421,19 @@ export class RenamerSettingTab extends PluginSettingTab {
 		const tbodyEl = tableEl.createEl('tbody');
 		for (const row of filteredRows) {
 			this.renderRow(tbodyEl, row);
+		}
+	}
+
+	private getSearchHaystack(row: PluginRowData): string {
+		switch (this.searchScope) {
+			case 'original':
+				return row.originalName.toLowerCase();
+			case 'custom':
+				return (row.customName ?? '').toLowerCase();
+			case 'id':
+				return row.id.toLowerCase();
+			case 'all':
+				return `${row.originalName}\n${row.id}\n${row.customName ?? ''}`.toLowerCase();
 		}
 	}
 

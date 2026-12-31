@@ -11,8 +11,39 @@
 	margin-bottom: var(--size-4-3);
 }
 
+.plugin-renamer-search-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+}
+
+.plugin-renamer-search-wrap {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+}
+
 .plugin-renamer-search {
 	width: 100%;
+	padding-right: 28px;
+}
+
+.plugin-renamer-search-clear {
+	position: absolute;
+	right: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+	padding: 2px;
+	display: none;
+}
+
+.plugin-renamer-search-clear.is-visible {
+	display: flex;
+}
+
+.plugin-renamer-scope-btn {
+	padding: var(--size-2-1);
+	flex-shrink: 0;
 }
 
 .plugin-renamer-filter-bar {
